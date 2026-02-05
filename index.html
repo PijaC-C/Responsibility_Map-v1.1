@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>แผนที่พื้นที่รับผิดชอบ</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Hatch pattern for Leaflet polygons -->
+<script src="https://unpkg.com/leaflet.pattern/leaflet.pattern.js"></script>
+
+<style>
+  html, body { height: 100%; margin: 0; font-family: system-ui, Segoe UI, Prompt, Arial; }
+  .app { display: flex; height: 100vh; }
+
+  .side { 
+    width: 450px; 
+    max-width: 60vw; 
+    padding: 12px; 
+    overflow-y: auto; 
+    border-right: 1px solid #e5e7eb; 
+    background: #f7f7f7; 
+  }
+  .side h1 { font-size: 18px; margin-bottom: 8px; }
+
+  #map { 
+    flex: 1; 
+    min-height: 100vh;   /* บังคับให้สูงเต็มจอ */
+    background: #F5F5F5; 
+  }
+
+  .btn-group button { margin-right: 6px; margin-bottom: 6px; padding: 4px 8px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; font-size: 12px; }
+
+  .unit-row { display: flex; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+  .unit-row input { margin-right: 4px; }
+  .unit-color { width: 12px; height: 12px; border-radius: 2px; display: inline-block; margin-right: 4px; }
+  .unit-name { cursor: pointer; color: #0645AD; text-decoration: underline; }
+  .unit-group { margin-top: 8px; }
+  .group-title { font-weight: bold; margin: 4px 0; color: #333; }
+
+  .legend { font-size: 12px; margin-top: 12px; border-top: 1px solid #ddd; padding-top: 8px; }
+
+  @media (max-width: 800px){
+    .app { flex-direction: column; }
+    .side { width: auto; max-width: none; border-right: 0; border-bottom: 1px solid #eee; }
+    #map { min-height: calc(100vh - 200px); }
+  }
+</style>
+
+</head>
+<body>
+<div class="app">
+  <div class="side">
+    <h1>แผนที่พื้นที่รับผิดชอบ</h1>
+    <div class="btn-group">
+      <button id="clearAllBtn">ล้างทั้งหมด</button>
+    </div>
+    <div style="margin:8px 0;"><strong>หน่วยงาน:</strong></div>
+    <div id="unitList"></div>
+    <div class="legend">
+      <div><strong>คำอธิบาย:</strong></div>
+      <div>คลิกชื่อหน่วยงานเพื่อดูเขตที่รับผิดชอบ</div>
+      <div>คลิกพื้นที่เขตบนแผนที่เพื่อดูหน่วยงานที่รับผิดชอบ</div>
+      <div>by Pijak สวก.</div>
+    </div>
+  </div>
+  <div id="map"></div>
+</div>
+
+<script src="data.js"></script>
+<script>
+/* ========= 1) ตั้งค่าแผนที่พื้นฐาน ========= */
+const map = L.map('map').setView([13.75, 100.55], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© OpenStreetMap contributors'
+}).addTo(map);
+window.addEventListener('load', () => map.invalidateSize());
+
+/* ========= 2) ดึง geojson (ใช้ข้อมูลจากไฟล์ data.js) ========= */
+if (typeof geoData === 'undefined' || !geoData.features) {
+    alert("ไม่สามารถโหลดข้อมูลแผนที่ (geoData) ได้! กรุณาตรวจสอบไฟล์ data.js และการเชื่อมต่อ");
+    throw new Error("geoData is not available.");
+}
+
+/* ========= 3) วาง unitMap ของคุณตรงนี้ ========= */
+const unitMap = {
+  "ส่วนวิศวกรรมทาง 1": ["ดุสิต","พระนคร","ป้อมปราบศัตรูพ่าย","สัมพันธวงศ์","ปทุมวัน","พญาไท","ดินแดง","ห้วยขวาง","ดอนเมือง","หลักสี่","จตุจักร","ราชเทวี","บางซื่อ","บางกะปิ","บางเขน","บึงกุ่ม","ลาดพร้าว","มีนบุรี","หนองจอก","ลาดกระบัง","สายไหม","คันนายาว","คลองสามวา","วังทองหลาง","สะพานสูง"],
+  "ส่วนวิศวกรรมทาง 2": ["บางรัก","ยานนาวา","พระโขนง","สาทร","บางคอแหลม","คลองเตย","วัฒนา","บางนา","ประเวศ","สวนหลวง","บางกอกน้อย","บางกอกใหญ่","ตลิ่งชัน","ภาษีเจริญ","ทวีวัฒนา","บางบอน","หนองแขม","ธนบุรี","ทุ่งครุ","คลองสาน","บางขุนเทียน","บางแค","ราษฎร์บูรณะ","บางพลัด","จอมทอง"],
+  "กลุ่มงานบูรณะสะพานและทางโครงสร้างพิเศษ หมวด 1": ["บางซื่อ","จตุจักร","ลาดพร้าว","บางเขน","หลักสี่","สายไหม","ดอนเมือง","วังทองหลาง","บึงกุ่ม","บางกะปิ","คันนายาว","คลองสามวา"],
+  "กลุ่มงานบูรณะสะพานและทางโครงสร้างพิเศษ หมวด 2": ["ห้วยขวาง","ดินแดง","วัฒนา","บางนา","พระโขนง","สะพานสูง","ประเวศ","สวนหลวง","มีนบุรี","หนองจอก","ลาดกระบัง","ราชเทวี","พญาไท"],
+  "กลุ่มงานบูรณะสะพานและทางโครงสร้างพิเศษ หมวด 3": ["ปทุมวัน","คลองเตย","สัมพันธวงศ์","บางรัก","ราษฎร์บูรณะ","ทุ่งครุ","จอมทอง","สาทร","ยานนาวา","บางคอแหลม","ดุสิต","ป้อมปราบศัตรูพ่าย","พระนคร"],
+  "กลุ่มงานบูรณะสะพานและทางโครงสร้างพิเศษ หมวด 4": ["บางขุนเทียน","บางบอน","บางพลัด","ตลิ่งชัน","บางกอกน้อย","บางกอกใหญ่","ภาษีเจริญ","ธนบุรี","คลองสาน","บางแค","หนองแขม","ทวีวัฒนา"],
+  "ส่วนก่อสร้างและบูรณะ 1 ศูนย์ 1": ["วังทองหลาง","บึงกุ่ม","คันนายาว","คลองสามวา","ลาดพร้าว","สายไหม","บางเขน","มีนบุรี","หนองจอก"],
+  "ส่วนก่อสร้างและบูรณะ 1 ศูนย์ 2": ["ปทุมวัน","ดินแดง","ห้วยขวาง","บางคอแหลม","ยานนาวา","สาทร","บางรัก"],
+  "ส่วนก่อสร้างและบูรณะ 1 ศูนย์ 3": ["ลาดกระบัง","สะพานสูง","ประเวศ","วัฒนา","บางนา","พระโขนง","สวนหลวง","บางกะปิ","คลองเตย"],
+  "ส่วนก่อสร้างและบูรณะ 2 ศูนย์ 1": ["สัมพันธวงศ์","บางกอกน้อย","บางกอกใหญ่","ตลิ่งชัน","ทวีวัฒนา","บางพลัด","ภาษีเจริญ","หนองแขม","บางแค"],
+  "ส่วนก่อสร้างและบูรณะ 2 ศูนย์ 2": ["พระนคร","ราษฎร์บูรณะ","จอมทอง","ทุ่งครุ","บางขุนเทียน","บางบอน","ธนบุรี","คลองสาน"],
+  "ส่วนก่อสร้างและบูรณะ 2 ศูนย์ 3": ["ดอนเมือง","จตุจักร","หลักสี่","บางซื่อ","ดุสิต","ป้อมปราบศัตรูพ่าย","พญาไท","ราชเทวี"],
+  "ส่วนควบคุมอาคาร 1 กลุ่มงานควบคุมอาคาร 1": ["วังทองหลาง","ดุสิต","ป้อมปราบศัตรูพ่าย","พระนคร","ดินแดง","ห้วยขวาง","พญาไท","ราชเทวี","วัฒนา"],
+  "ส่วนควบคุมอาคาร 1 กลุ่มงานควบคุมอาคาร 2": ["ปทุมวัน","บางนา","คลองเตย","ยานนาวา","สาทร","บางรัก","วัฒนา"],
+  "ส่วนควบคุมอาคาร 1 กลุ่มงานวิชาการและสารสนเทศ": ["สัมพันธวงศ์","พระโขนง","สวนหลวง","บางคอแหลม"],
+  "ส่วนควบคุมอาคาร 2 กลุ่มงานควบคุมอาคาร 1": ["ลาดพร้าว","สายไหม","บางเขน","ดอนเมือง","จตุจักร","บางซื่อ","ทุ่งครุ","บางขุนเทียน","บางบอน","ภาษีเจริญ","หนองแขม","บางแค"],
+  "ส่วนควบคุมอาคาร 2 กลุ่มงานควบคุมอาคาร 2": ["บางกะปิ","บึงกุ่ม","คันนายาว","คลองสามวา","มีนบุรี","สะพานสูง","ประเวศ","จอมทอง","ธนบุรี","คลองสาน","บางกอกน้อย","บางกอกใหญ่","ตลิ่งชัน","ทวีวัฒนา","บางพลัด"],
+  "ส่วนควบคุมอาคาร 2 กลุ่มงานวิชาการและสารสนเทศ": ["หลักสี่","หนองจอก","ลาดกระบัง","ราษฎร์บูรณะ"],
+  "กลุ่มงานควบคุมการก่อสร้าง 1": ["ดอนเมือง","หลักสี่","จตุจักร","บางกะปิ","บางเขน","บึงกุ่ม","ลาดพร้าว","มีนบุรี","หนองจอก","สายไหม","คันนายาว","คลองสามวา","วังทองหลาง"],
+  "กลุ่มงานควบคุมการก่อสร้าง 2": ["ดุสิต","พระนคร","ป้อมปราบศัตรูพ่าย","พญาไท","ดินแดง","ห้วยขวาง","สัมพันธวงศ์","ปทุมวัน","บางรัก","ราชเทวี","บางซื่อ"],
+  "กลุ่มงานควบคุมการก่อสร้าง 3": ["ลาดกระบัง","สะพานสูง","ประเวศ","วัฒนา","บางนา","พระโขนง","สวนหลวง","คลองเตย","บางคอแหลม","ยานนาวา","สาทร"],
+  "กลุ่มงานควบคุมการก่อสร้าง 4": ["ราษฎร์บูรณะ","จอมทอง","ทุ่งครุ","บางขุนเทียน","บางบอน","ธนบุรี","คลองสาน","บางกอกน้อย","บางกอกใหญ่","ตลิ่งชัน","ทวีวัฒนา","บางพลัด","ภาษีเจริญ","หนองแขม","บางแค"],
+  "กลุ่มงานวิเคราะห์และวิจัย 1": ["บึงกุ่ม","คันนายาว","คลองสามวา","มีนบุรี","หนองจอก","วังทองหลาง","บางกะปิ","ลาดพร้าว"],
+  "กลุ่มงานวิเคราะห์และวิจัย 2": ["ดินแดง","ราชเทวี","ปทุมวัน","บางรัก","บางซื่อ","หลักสี่","บางเขน","สายไหม","สัมพันธวงศ์","ป้อมปราบศัตรูพ่าย","พระนคร","ดุสิต","พญาไท","ห้วยขวาง","จตุจักร","ดอนเมือง"],
+  "กลุ่มงานวิเคราะห์และวิจัย 3": ["ประเวศ","ลาดกระบัง","สวนหลวง","พระโขนง","บางนา","วัฒนา","คลองเตย","สาทร","บางคอแหลม","ยานนาวา","สะพานสูง"],
+  "กลุ่มงานวิเคราะห์และวิจัย 4": ["บางแค","ทวีวัฒนา","ตลิ่งชัน","บางกอกน้อย","บางพลัด","บางกอกใหญ่","ภาษีเจริญ","ธนบุรี","คลองสาน","จอมทอง","ราษฎร์บูรณะ","บางบอน","หนองแขม","บางขุนเทียน","ทุ่งครุ"],
+  "กลุ่มงานสำรวจและแผนที่ 1 และ กลุ่มงานสารสนเทศที่ดิน 1": ["ดุสิต","พระนคร","ป้อมปราบศัตรูพ่าย","พญาไท","ดินแดง","ห้วยขวาง","ดอนเมือง","หลักสี่","จตุจักร","ราชเทวี","บางซื่อ","บางกะปิ","บางเขน","บึงกุ่ม","ลาดพร้าว","มีนบุรี","หนองจอก","ลาดกระบัง","สายไหม","คันนายาว","คลองสามวา","วังทองหลาง","สะพานสูง"],
+  "กลุ่มงานสำรวจและแผนที่ 2 และ กลุ่มงานสารสนเทศที่ดิน 2": ["สัมพันธวงศ์","ปทุมวัน","บางรัก","ยานนาวา","พระโขนง","สาทร","บางคอแหลม","คลองเตย","วัฒนา","บางนา","ประเวศ","สวนหลวง","บางกอกน้อย","บางกอกใหญ่","ตลิ่งชัน","ภาษีเจริญ","ทวีวัฒนา","บางบอน","หนองแขม","ธนบุรี","ทุ่งครุ","คลองสาน","บางขุนเทียน","บางแค","ราษฎร์บูรณะ","บางพลัด","จอมทอง"]
+};
+
+const districtToUnitsMap = new Map();
+for (const unit in unitMap) {
+  if (unitMap.hasOwnProperty(unit)) {
+    const districts = unitMap[unit];
+    districts.forEach(district => {
+      if (!districtToUnitsMap.has(district)) {
+        districtToUnitsMap.set(district, []);
+      }
+      districtToUnitsMap.get(district).push(unit);
+    });
+  }
+}
+
+const featByName = new Map();
+geoData.features.forEach(f => {
+  const p = f.properties || {};
+  const name = p.district_th || p.name || p.shapeName;
+  featByName.set(name, f);
+});
+
+const baseStyle = { color: '#666', weight: 1, fillOpacity: 0.0 };
+const focusStyle = (color) => ({ color, weight: 2, fillColor: color, fillOpacity: 0.22 });
+
+const districtLayers = new Map();
+const allBounds = [];
+
+geoData.features.forEach(f => {
+  const p = f.properties || {};
+  const name = p.district_th || p.name || p.shapeName;
+  const layer = L.geoJSON(f, { style: baseStyle })
+    .bindPopup(() => {
+        const units = districtToUnitsMap.get(name) || [];
+        let content = `<b>${name}</b>`;
+        if (units.length > 0) {
+          content += '<br><br><b>หน่วยงานที่รับผิดชอบ:</b><br>';
+          content += units.map(u => `• ${u}`).join('<br>');
+        } else {
+          content += '<br><br><i>ไม่มีหน่วยงานรับผิดชอบ</i>';
+        }
+        return content;
+      }, { maxWidth: 500 }); // ******** MODIFIED: Increased popup width ********
+  districtLayers.set(name, layer);
+  allBounds.push(layer.getBounds());
+  layer.addTo(map);
+});
+if (allBounds.length) map.fitBounds(allBounds.reduce((a,b)=>a.extend(b)));
+
+const overlaysByUnit = new Map();
+const palette = [  
+  '#1F77B4', '#FF7F0E', '#2CA02C', '#D62728', '#9467BD', '#8C564B', '#E377C2', '#7F7F7F', '#BCBD22', '#17BECF',
+  '#F1948A', '#27AE60', '#F1C40F', '#2980B9', '#E67E22', '#9B59B6', '#16A085', '#C0392B', '#F39C12', '#2C3E50',
+  '#45B39D', '#AF7AC5', '#DC7633', '#7D3C98', '#52BE80', '#5499C7', '#E74C3C', '#5D6D7E'
+];
+
+function buildUnitOverlay(unit){
+  if (overlaysByUnit.has(unit)) return overlaysByUnit.get(unit);
+  const color = palette[ Array.from(Object.keys(unitMap)).indexOf(unit) % palette.length ] || '#0a7';
+  const group = L.layerGroup();
+  (unitMap[unit] || []).forEach(dn => {
+    const ft = featByName.get(dn);
+    if (!ft) return;
+    const poly = L.geoJSON(ft, { style: focusStyle(color) })
+      .bindTooltip(dn,{sticky:true})
+      .bindPopup(() => {
+          const units = districtToUnitsMap.get(dn) || [];
+          let content = `<b>${dn}</b>`;
+          if (units.length > 0) {
+            content += '<br><br><b>หน่วยงานที่รับผิดชอบ:</b><br>';
+            content += units.map(u => `• ${u}`).join('<br>');
+          } else {
+            content += '<br><br><i>ไม่มีหน่วยงานรับผิดชอบ</i>';
+          }
+          return content;
+        }, { maxWidth: 500 }); // ******** MODIFIED: Increased popup width ********
+    group.addLayer(poly);
+  });
+  overlaysByUnit.set(unit, group);
+  return group;
+}
+
+const unitGroups = {
+  'สำนักงานวิศวกรรมทาง': ['ส่วนวิศวกรรมทาง 1', 'ส่วนวิศวกรรมทาง 2', 'กลุ่มงานบูรณะสะพานและทางโครงสร้างพิเศษ หมวด 1', 'กลุ่มงานบูรณะสะพานและทางโครงสร้างพิเศษ หมวด 2', 'กลุ่มงานบูรณะสะพานและทางโครงสร้างพิเศษ หมวด 3', 'กลุ่มงานบูรณะสะพานและทางโครงสร้างพิเศษ หมวด 4'],
+  'สำนักงานก่อสร้างและบูรณะ': ['ส่วนก่อสร้างและบูรณะ 1 ศูนย์ 1', 'ส่วนก่อสร้างและบูรณะ 1 ศูนย์ 2', 'ส่วนก่อสร้างและบูรณะ 1 ศูนย์ 3', 'ส่วนก่อสร้างและบูรณะ 2 ศูนย์ 1', 'ส่วนก่อสร้างและบูรณะ 2 ศูนย์ 2', 'ส่วนก่อสร้างและบูรณะ 2 ศูนย์ 3'],
+  'สำนักงานควบคุมอาคาร': ['ส่วนควบคุมอาคาร 1 กลุ่มงานควบคุมอาคาร 1', 'ส่วนควบคุมอาคาร 1 กลุ่มงานควบคุมอาคาร 2', 'ส่วนควบคุมอาคาร 1 กลุ่มงานวิชาการและสารสนเทศ', 'ส่วนควบคุมอาคาร 2 กลุ่มงานควบคุมอาคาร 1', 'ส่วนควบคุมอาคาร 2 กลุ่มงานควบคุมอาคาร 2', 'ส่วนควบคุมอาคาร 2 กลุ่มงานวิชาการและสารสนเทศ'],
+  'กองควบคุมการก่อสร้าง': ['กลุ่มงานควบคุมการก่อสร้าง 1', 'กลุ่มงานควบคุมการก่อสร้าง 2', 'กลุ่มงานควบคุมการก่อสร้าง 3', 'กลุ่มงานควบคุมการก่อสร้าง 4'],
+  'กองวิเคราะห์และวิจัย': ['กลุ่มงานวิเคราะห์และวิจัย 1', 'กลุ่มงานวิเคราะห์และวิจัย 2', 'กลุ่มงานวิเคราะห์และวิจัย 3', 'กลุ่มงานวิเคราะห์และวิจัย 4'],
+  'กองสำรวจและแผนที่ที่ดิน': ['กลุ่มงานสำรวจและแผนที่ 1 และ กลุ่มงานสารสนเทศที่ดิน 1', 'กลุ่มงานสำรวจและแผนที่ 2 และ กลุ่มงานสารสนเทศที่ดิน 2']
+};
+
+const unitList = document.getElementById('unitList');
+const selected = new Set();
+
+function renderUnitList(){
+  unitList.innerHTML = '';
+  let idx = 0;
+  Object.entries(unitGroups).forEach(([groupName, units]) => {
+    const groupDiv = document.createElement('div');
+    groupDiv.className = 'unit-group';
+    groupDiv.innerHTML = `<div class="group-title">${groupName}</div>`;
+    unitList.appendChild(groupDiv);
+
+    units.forEach(u => {
+      const color = palette[idx % palette.length];
+      const row = document.createElement('div');
+      row.className = 'unit-row';
+      row.innerHTML = `
+        <input type="checkbox" id="cb_${idx}" data-unit="${u}">
+        <span class="unit-color" style="background:${color}"></span>
+        <span class="unit-name" data-unit="${u}">${u}</span>
+      `;
+      unitList.appendChild(row);
+      idx++;
+    });
+  });
+
+  unitList.addEventListener('change', (e) => {
+    const cb = e.target.closest('input[type=checkbox]');
+    if (!cb) return;
+    const unit = cb.dataset.unit;
+    const ov = buildUnitOverlay(unit);
+    if (cb.checked) {
+      if (!map.hasLayer(ov)) map.addLayer(ov);
+      selected.add(unit);
+    } else {
+      if (map.hasLayer(ov)) map.removeLayer(ov);
+      selected.delete(unit);
+    }
+    fitSelected();
+  });
+
+  unitList.addEventListener('click', (e) => {
+    const a = e.target.closest('.unit-name');
+    if (!a) return;
+    const unit = a.dataset.unit;
+    showUnitPopup(unit);
+    const cb = unitList.querySelector(`input[data-unit="${unit}"]`);
+    if(!cb.checked) {
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+    }
+  });
+}
+
+function fitSelected(){
+  let bounds = null;
+  selected.forEach(u=>{
+    const ov = overlaysByUnit.get(u);
+    if (!ov) return;
+    ov.eachLayer(l => {
+      const b = l.getBounds && l.getBounds();
+      if (!b) return;
+      bounds = bounds ? bounds.extend(b) : L.latLngBounds(b);
+    });
+  });
+  if (bounds && bounds.isValid()) {
+      map.fitBounds(bounds, {padding:[20,20]});
+  } else {
+      if (allBounds.length) map.fitBounds(allBounds.reduce((a,b)=>a.extend(b)));
+  }
+}
+
+document.getElementById('clearAllBtn').onclick = () => {
+  unitList.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    if (cb.checked){
+      cb.checked = false;
+      cb.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+    }
+  });
+  map.closePopup();
+  fitSelected();
+};
+
+renderUnitList();
+
+function unionBoundsOfDistricts(districtNames) {
+  let b = null;
+  districtNames.forEach(d => {
+    const layer = districtLayers.get(d);
+    if (!layer || !layer.getBounds) return;
+    const gb = layer.getBounds();
+    if (!gb || !gb.isValid()) return;
+    b = b ? b.extend(gb) : L.latLngBounds(gb);
+  });
+  return b;
+}
+
+function showUnitPopup(unitName) {
+  const dists = unitMap[unitName] || [];
+  const html = `
+    <div style="font-size:14px;line-height:1.4">
+      <div style="font-weight:700;margin-bottom:4px">${unitName}</div>
+      <div style="margin-bottom:6px">ดูแลทั้งหมด <b>${dists.length}</b> เขต</div>
+      <div style="max-height:200px;overflow:auto;border-top:1px solid #eee;padding-top:6px">
+        ${dists.map(n => `• ${n}`).join('<br>')}
+      </div>
+    </div>
+  `;
+  const bounds = unionBoundsOfDistricts(dists);
+  const center = (bounds && bounds.isValid()) ? bounds.getCenter() : map.getCenter();
+  L.popup({ maxWidth: 500 }).setLatLng(center).setContent(html).openOn(map); // ******** MODIFIED: Increased popup width ********
+  if (bounds && bounds.isValid()) {
+    map.fitBounds(bounds.pad(0.1));
+  }
+}
+</script>
+</body>
+</html>
